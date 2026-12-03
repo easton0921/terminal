@@ -2,10 +2,18 @@
   "name": "terminal",
   "version": "1.0.0",
   "description": "",
-  "main": "app.js",
+  "private": true,
+  "main": "backend/app.js",
+  "workspaces": [
+    "backend",
+    "frontend"
+  ],
   "scripts": {
-    "start": "node app.js",
-    "test": "node --test"
+    "start": "npm run start --workspace backend",
+    "dev": "concurrently --kill-others --names API,WEB \"npm run start --workspace backend\" \"npm run dev --workspace frontend\"",
+    "build": "npm run build --workspace frontend",
+    "lint": "npm run lint --workspace frontend",
+    "test": "npm test --workspace backend"
   },
   "repository": {
     "type": "git",
@@ -17,16 +25,7 @@
     "url": "https://github.com/easton0921/terminal/issues"
   },
   "homepage": "https://github.com/easton0921/terminal#readme",
-  "dependencies": {
-    "bcrypt": "^6.0.0",
-    "cors": "^2.8.6",
-    "dotenv": "^18.0.10",
-    "express": "^5.3.0",
-    "joi": "^18.3.2",
-    "jsonwebtoken": "^9.0.3",
-    "morgan": "^1.12.1",
-    "nodemailer": "^10.6.0",
-    "pg": "^8.23.1",
-    "sequelize": "^6.37.8"
+  "devDependencies": {
+    "concurrently": "^10.1.0"
   }
 }
