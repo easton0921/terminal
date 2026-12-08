@@ -5,6 +5,7 @@ function PasswordField({
   hint,
   id,
   label,
+  labelAction,
   maxLength,
   minLength,
   name,
@@ -16,7 +17,7 @@ function PasswordField({
     <div className="field">
       <div className="field-label-row">
         <label htmlFor={id}>{label}</label>
-        {hint && <span className="field-hint">{hint}</span>}
+        {labelAction || (hint && <span className="field-hint">{hint}</span>)}
       </div>
       <div className="password-input-wrap">
         <input

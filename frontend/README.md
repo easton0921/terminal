@@ -49,6 +49,23 @@ must verify their email before they can sign in. Vite only exposes variables
 prefixed with `VITE_` to browser code, so keep secrets such as database and
 SMTP credentials unprefixed.
 
+## Frontend authentication
+
+The frontend supports registration, sign-in, email verification, OTP-based
+password recovery, profile edits, and authenticated password changes. Updating
+the account email sends a new verification link. Email verification is
+completed by opening the link from the email; the API redirects back to the
+frontend with a confirmation message.
+
+The frontend routes are `/register`, `/login`, `/forgot-password`, `/dashboard`,
+and `/profile`. The root URL redirects to `/register`; `/dashboard` and
+`/profile` require an active sign-in session.
+
+Auth requests use the shared Axios client in `src/api/httpClient.js`. Its
+request interceptor attaches the in-memory access token to authenticated
+requests, and its response interceptor extracts API error messages consistently.
+The token is cleared when the user signs out.
+
 To run either process by itself, use `npm start` for the API, or
 `npm run dev --workspace frontend` for the frontend.
 

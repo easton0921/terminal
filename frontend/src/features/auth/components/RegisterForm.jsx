@@ -1,6 +1,6 @@
 import PasswordField from "./PasswordField"
 
-function RegisterForm({ pending, onSubmit }) {
+function RegisterForm({ pending, onLoginClick, onSubmit }) {
   function handleSubmit(event) {
     event.preventDefault()
     const form = new FormData(event.currentTarget)
@@ -60,6 +60,10 @@ function RegisterForm({ pending, onSubmit }) {
 
       <p className="form-footnote">
         After registering, check your inbox to verify your email before signing in.
+        {" "}
+        <button type="button" className="inline-link" onClick={onLoginClick}>
+          Sign in
+        </button>
       </p>
     </>
   )

@@ -1,9 +1,17 @@
 import { useEffect, useState } from "react"
-import { loginUser, registerUser } from "../api/authApi"
+import { Link, useLocation, useNavigate } from "react-router-dom"
+import {
+  loginUser,
+  registerUser,
+  resetPassword,
+  sendPasswordResetOtp,
+  verifyPasswordResetOtp,
+} from "../api/authApi"
+import { setAccessToken } from "../../../api/httpClient"
 import EmailVerificationDialog from "../components/EmailVerificationDialog"
 import LoginForm from "../components/LoginForm"
+import PasswordRecovery from "../components/PasswordRecovery"
 import RegisterForm from "../components/RegisterForm"
-import DashboardPage from "../../dashboard/pages/DashboardPage"
 import "../auth.css"
 
 function getErrorMessage(error) {
@@ -14,37 +22,39 @@ function getErrorMessage(error) {
   return error.message
 }
 
-function AuthPage() {
-  const [verificationRedirect] = useState(
-    () => new URLSearchParams(window.location.search).get("verified") === "1",
-  )
-  const [mode, setMode] = useState(verificationRedirect ? "login" : "register")
+function AuthPage({ mode, onLogin }) {
+  const location = useLocation()
+  const navigate = useNavigate()
+  const isRegistering = mode === "register"
+  const isRecoveringPassword = mode === "recovery"
+  const verificationRedirect = new URLSearchParams(location.search).get("verified") === "1"
   const [pending, setPending] = useState(false)
-  const [feedback, setFeedback] = useState(
-    verificationRedirect
+  const [feedback, setFeedback] = useState(() => {
+    if (verificationRedirect) {
+      return {
+        type: "success",
+        title: "Email verified",
+        message: "Your email is verified. You can now sign in.",
+      }
+    }
+
+    return location.state?.notice
       ? {
           type: "success",
-          title: "Email verified",
-          message: "Your email is verified. You can now sign in.",
+          title: location.state.noticeTitle || "Success",
+          message: location.state.notice,
         }
-      : null,
+      : null
+  })
+  const [verificationEmail, setVerificationEmail] = useState(
+    location.state?.verificationEmail || null,
   )
-  const [session, setSession] = useState(null)
-  const [verificationEmail, setVerificationEmail] = useState(null)
-  const isRegistering = mode === "register"
 
   useEffect(() => {
-    if (!verificationRedirect) return
-
-    const url = new URL(window.location.href)
-    url.searchParams.delete("verified")
-    window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`)
-  }, [verificationRedirect])
-
-  function changeMode(nextMode) {
-    setMode(nextMode)
-    setFeedback(null)
-  }
+    if (verificationRedirect) {
+      navigate("/login", { replace: true, state: location.state })
+    }
+  }, [location.state, navigate, verificationRedirect])
 
   async function handleLogin(credentials) {
     setFeedback(null)
@@ -52,7 +62,9 @@ function AuthPage() {
 
     try {
       const result = await loginUser(credentials)
-      setSession({ user: result.data, accessToken: result.accessToken })
+      setAccessToken(result.accessToken)
+      onLogin({ user: result.data, accessToken: result.accessToken })
+      navigate("/dashboard", { replace: true })
     } catch (error) {
       setFeedback({ type: "error", message: getErrorMessage(error) })
     } finally {
@@ -65,9 +77,16 @@ function AuthPage() {
     setPending(true)
 
     try {
-      await registerUser(details)
+      const result = await registerUser(details)
       setVerificationEmail(details.email)
-      setMode("login")
+      navigate("/login", {
+        replace: true,
+        state: {
+          verificationEmail: details.email,
+          notice: result.message,
+          noticeTitle: "Registration complete",
+        },
+      })
     } catch (error) {
       setFeedback({ type: "error", message: getErrorMessage(error) })
     } finally {
@@ -75,47 +94,47 @@ function AuthPage() {
     }
   }
 
-  if (session) {
-    return <DashboardPage user={session.user} onSignOut={() => setSession(null)} />
+  function runRecoveryRequest(request) {
+    return async (payload) => {
+      setPending(true)
+      try {
+        return await request(payload)
+      } finally {
+        setPending(false)
+      }
+    }
+  }
+
+  function finishPasswordRecovery(message) {
+    navigate("/login", {
+      replace: true,
+      state: message ? { notice: message, noticeTitle: "Password reset" } : null,
+    })
+  }
+
+  function closeVerificationDialog() {
+    setVerificationEmail(null)
+    navigate(location.pathname, { replace: true, state: null })
   }
 
   return (
     <main className="page-shell">
       <header className="topbar">
-        <a className="brand" href="/" aria-label="Terminal home">
+        <Link className="brand" to="/" aria-label="Terminal home">
           <span className="brand-mark">T</span>
           <span>terminal<span className="brand-period">.</span></span>
-        </a>
+        </Link>
       </header>
 
       <div className="auth-layout">
         <section className="form-panel" aria-labelledby="form-title">
-          <h1 className="form-title" id="form-title">
-            {isRegistering ? "Create account" : "Sign in"}
-          </h1>
+          {!isRecoveringPassword && (
+            <h1 className="form-title" id="form-title">
+              {isRegistering ? "Create account" : "Sign in"}
+            </h1>
+          )}
 
-          <div className="mode-switch" role="group" aria-label="Choose sign-in or registration">
-            <button
-              type="button"
-              className={mode === "login" ? "mode-button active" : "mode-button"}
-              aria-pressed={mode === "login"}
-              disabled={pending}
-              onClick={() => changeMode("login")}
-            >
-              Sign in
-            </button>
-            <button
-              type="button"
-              className={mode === "register" ? "mode-button active" : "mode-button"}
-              aria-pressed={mode === "register"}
-              disabled={pending}
-              onClick={() => changeMode("register")}
-            >
-              Create account
-            </button>
-          </div>
-
-          {feedback && (
+          {!isRecoveringPassword && feedback && (
             <div
               className={`feedback-toast feedback-toast-${feedback.type}`}
               role={feedback.type === "error" ? "alert" : "status"}
@@ -140,12 +159,26 @@ function AuthPage() {
             </div>
           )}
 
-          {isRegistering ? (
-            <RegisterForm pending={pending} onSubmit={handleRegister} />
+          {isRecoveringPassword ? (
+            <PasswordRecovery
+              email={location.state?.email || ""}
+              onBack={finishPasswordRecovery}
+              onResetPassword={runRecoveryRequest(resetPassword)}
+              onSendOtp={runRecoveryRequest(sendPasswordResetOtp)}
+              onVerifyOtp={runRecoveryRequest(verifyPasswordResetOtp)}
+              pending={pending}
+            />
+          ) : isRegistering ? (
+            <RegisterForm
+              pending={pending}
+              onLoginClick={() => navigate("/login")}
+              onSubmit={handleRegister}
+            />
           ) : (
             <LoginForm
               pending={pending}
-              onRegisterClick={() => changeMode("register")}
+              onForgotPassword={() => navigate("/forgot-password")}
+              onRegisterClick={() => navigate("/register")}
               onSubmit={handleLogin}
             />
           )}
@@ -155,7 +188,7 @@ function AuthPage() {
       {verificationEmail && (
         <EmailVerificationDialog
           email={verificationEmail}
-          onClose={() => setVerificationEmail(null)}
+          onClose={closeVerificationDialog}
         />
       )}
     </main>

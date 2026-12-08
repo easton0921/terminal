@@ -1,6 +1,6 @@
 import PasswordField from "./PasswordField"
 
-function LoginForm({ pending, onRegisterClick, onSubmit }) {
+function LoginForm({ pending, onForgotPassword, onRegisterClick, onSubmit }) {
   function handleSubmit(event) {
     event.preventDefault()
     const form = new FormData(event.currentTarget)
@@ -31,6 +31,11 @@ function LoginForm({ pending, onRegisterClick, onSubmit }) {
           autoComplete="current-password"
           id="login-password"
           label="Password"
+          labelAction={
+            <button type="button" className="inline-link" onClick={onForgotPassword}>
+              Forgot password?
+            </button>
+          }
           maxLength={72}
           name="password"
           placeholder="Enter your password"

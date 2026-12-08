@@ -1,24 +1,27 @@
-const API_PATH = "/api/auth"
+import httpClient from "../../../api/httpClient"
 
-async function postAuthRequest(endpoint, payload) {
-  const response = await fetch(`${API_PATH}/${endpoint}`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload),
-  })
-  const result = await response.json()
+const AUTH_PATH = "/auth"
 
-  if (!response.ok) {
-    throw new Error(result.error || result.message || "The request could not be completed.")
-  }
-
-  return result
+export async function registerUser(details) {
+  return httpClient.post(`${AUTH_PATH}/register`, details)
 }
 
-export function registerUser({ name, email, password }) {
-  return postAuthRequest("register", { name, email, password })
+export async function loginUser(credentials) {
+  return httpClient.post(`${AUTH_PATH}/login`, credentials)
 }
 
-export function loginUser({ email, password }) {
-  return postAuthRequest("login", { email, password })
+export async function sendPasswordResetOtp(email) {
+  return httpClient.post(`${AUTH_PATH}/send-otp`, { email })
+}
+
+export async function verifyPasswordResetOtp({ email, otp }) {
+  return httpClient.post(`${AUTH_PATH}/verify-otp`, { email, otp })
+}
+
+export async function resetPassword({ email, otp, newPassword }) {
+  return httpClient.post(`${AUTH_PATH}/reset-password`, { email, otp, newPassword })
+}
+
+export async function changePassword({ currentPassword, newPassword }) {
+  return httpClient.post(`${AUTH_PATH}/change-password`, { currentPassword, newPassword })
 }
