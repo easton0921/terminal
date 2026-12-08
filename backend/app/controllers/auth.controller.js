@@ -32,7 +32,7 @@ async function verifyEmail(req, res, next) {
     await authService.verifyEmail(req.params.token)
     const frontendUrl = (process.env.FRONTEND_URL || `http://localhost:${process.env.FRONTEND_PORT || 6044}`)
       .replace(/\/+$/, "")
-    return res.redirect(303, `${frontendUrl}/?verified=1`)
+    return res.redirect(303, `${frontendUrl}/login?verified=1`)
   } catch (error) {
     if (
       error instanceof AppError &&

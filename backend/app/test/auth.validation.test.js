@@ -154,7 +154,7 @@ test("successful email verification redirects to the frontend sign-in page", asy
     )
 
     assert.equal(response.status, 303)
-    assert.equal(response.headers.get("location"), "http://localhost:6044/?verified=1")
+    assert.equal(response.headers.get("location"), "http://localhost:6044/login?verified=1")
   } finally {
     authService.verifyEmail = originalVerifyEmail
     if (originalFrontendUrl === undefined) {
