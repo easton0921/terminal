@@ -22,6 +22,11 @@ module.exports = Object.freeze({
     profileUpdated: "Profile updated",
     accountDeleted: "Account deleted successfully",
   }),
+  chat: Object.freeze({
+    contactNotFound: "Chat user not found",
+    cannotMessageSelf: "You cannot message yourself",
+    pushNotConfigured: "Browser notifications are not configured on the server",
+  }),
   validation: Object.freeze({
     failed: "Validation failed",
   }),

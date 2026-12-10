@@ -1,6 +1,7 @@
 const path = require("path")
 require("dotenv").config({ path: path.resolve(__dirname, "..", ".env") })
 
+const http = require("node:http")
 const express = require("express")
 const cors = require("cors")
 const morgan = require("morgan")
@@ -11,6 +12,7 @@ const sendApiResponse = require("./app/utils/api-response")
 const messages = require("./app/utils/messages")
 const seedAdmin = require("./app/seed/admin.seed")
 const apiEncryption = require("./app/middleware/api-encryption")
+const { attachChatSocket } = require("./app/realtime/chat-socket")
 
 // Schema synchronization stays out of normal server startup.
 const app = express()
@@ -82,7 +84,9 @@ if (require.main === module) {
     console.log("✅ Database connected successfully.")
 
     const port = Number(process.env.PORT) || 3000
-    app.listen(port, () => {
+    const server = http.createServer(app)
+    attachChatSocket(server)
+    server.listen(port, () => {
       console.log(`🚀 Server listening on port ${port}`)
     })
   }
