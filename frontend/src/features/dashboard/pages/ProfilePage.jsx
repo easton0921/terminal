@@ -1,6 +1,9 @@
 import { useState } from "react"
 import { Link } from "react-router-dom"
+import { changePassword } from "../../auth/api/authApi"
+import PasswordField from "../../auth/components/PasswordField"
 import { updateCurrentProfile } from "../api/userApi"
+import useCurrentProfile from "../hooks/useCurrentProfile"
 
 function getInitials(name) {
   return name
@@ -22,9 +25,18 @@ function getMemberDate(value) {
   }).format(date)
 }
 
-function ProfilePage({ user, onSignOut, onUserUpdate }) {
+function ProfilePage({ onSignOut }) {
+  const {
+    user,
+    loading: profileLoading,
+    error: profileError,
+    retry: retryProfile,
+    acceptUpdatedProfile,
+  } = useCurrentProfile()
   const [pending, setPending] = useState(false)
   const [feedback, setFeedback] = useState(null)
+  const [passwordPending, setPasswordPending] = useState(false)
+  const [passwordFeedback, setPasswordFeedback] = useState(null)
 
   async function handleSubmit(event) {
     event.preventDefault()
@@ -38,7 +50,7 @@ function ProfilePage({ user, onSignOut, onUserUpdate }) {
         email: form.get("email"),
       })
       const emailChanged = result.data.email.toLowerCase() !== user.email.toLowerCase()
-      onUserUpdate(result.data)
+      acceptUpdatedProfile(result.data)
       setFeedback({
         type: "success",
         message: emailChanged
@@ -50,6 +62,53 @@ function ProfilePage({ user, onSignOut, onUserUpdate }) {
     } finally {
       setPending(false)
     }
+  }
+
+  async function handlePasswordChange(event) {
+    event.preventDefault()
+    const formElement = event.currentTarget
+    const form = new FormData(formElement)
+    setPasswordFeedback(null)
+    setPasswordPending(true)
+
+    try {
+      await changePassword({
+        currentPassword: form.get("currentPassword"),
+        newPassword: form.get("newPassword"),
+      })
+      formElement.reset()
+      await onSignOut("Your password was updated. Sign in again with your new password.")
+    } catch (error) {
+      setPasswordFeedback({ type: "error", message: error.message })
+    } finally {
+      setPasswordPending(false)
+    }
+  }
+
+  if (profileLoading) {
+    return (
+      <main className="session-page profile-page">
+        <div className="profile-content">
+          <p role="status">Loading your profile…</p>
+        </div>
+      </main>
+    )
+  }
+
+  if (profileError || !user) {
+    return (
+      <main className="session-page profile-page">
+        <div className="profile-content">
+          <p role="alert">{profileError || "Profile data is unavailable."}</p>
+          <button className="button button-primary" onClick={retryProfile} type="button">
+            Retry
+          </button>
+          <button className="dashboard-signout" onClick={onSignOut} type="button">
+            Sign out
+          </button>
+        </div>
+      </main>
+    )
   }
 
   return (
@@ -162,6 +221,51 @@ function ProfilePage({ user, onSignOut, onUserUpdate }) {
             </div>
           </section>
         </div>
+
+        <section className="profile-security-panel profile-edit-panel" aria-labelledby="security-title">
+          <div className="profile-panel-heading">
+            <div>
+              <p className="profile-panel-kicker">ACCOUNT SECURITY</p>
+              <h2 id="security-title">Change password</h2>
+              <p>Choose a strong password you don’t use elsewhere.</p>
+            </div>
+            <span className="profile-panel-icon" aria-hidden="true">⌑</span>
+          </div>
+
+          {passwordFeedback && (
+            <p
+              className={`profile-feedback profile-feedback-${passwordFeedback.type}`}
+              role={passwordFeedback.type === "error" ? "alert" : "status"}
+            >
+              {passwordFeedback.message}
+            </p>
+          )}
+
+          <form className="profile-edit-form profile-security-form" onSubmit={handlePasswordChange}>
+            <PasswordField
+              autoComplete="current-password"
+              id="profile-current-password"
+              label="Current password"
+              maxLength={72}
+              name="currentPassword"
+              placeholder="Enter current password"
+            />
+            <PasswordField
+              autoComplete="new-password"
+              hint="8+ characters"
+              id="profile-new-password"
+              label="New password"
+              maxLength={72}
+              minLength={8}
+              name="newPassword"
+              placeholder="Create a new password"
+            />
+            <button className="button button-primary profile-save-button" disabled={passwordPending} type="submit">
+              {passwordPending ? "Updating…" : "Update password"}
+              {!passwordPending && <span aria-hidden="true">↗</span>}
+            </button>
+          </form>
+        </section>
       </div>
     </main>
   )

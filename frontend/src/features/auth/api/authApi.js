@@ -10,6 +10,10 @@ export async function loginUser(credentials) {
   return httpClient.post(`${AUTH_PATH}/login`, credentials)
 }
 
+export async function logoutUser() {
+  return httpClient.post(`${AUTH_PATH}/logout`, {})
+}
+
 export async function sendPasswordResetOtp(email) {
   return httpClient.post(`${AUTH_PATH}/send-otp`, { email })
 }

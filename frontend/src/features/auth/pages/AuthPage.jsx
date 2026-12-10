@@ -7,7 +7,6 @@ import {
   sendPasswordResetOtp,
   verifyPasswordResetOtp,
 } from "../api/authApi"
-import { setAccessToken } from "../../../api/httpClient"
 import EmailVerificationDialog from "../components/EmailVerificationDialog"
 import LoginForm from "../components/LoginForm"
 import PasswordRecovery from "../components/PasswordRecovery"
@@ -62,8 +61,7 @@ function AuthPage({ mode, onLogin }) {
 
     try {
       const result = await loginUser(credentials)
-      setAccessToken(result.accessToken)
-      onLogin({ user: result.data, accessToken: result.accessToken })
+      onLogin({ user: result.data })
       navigate("/dashboard", { replace: true })
     } catch (error) {
       setFeedback({ type: "error", message: getErrorMessage(error) })

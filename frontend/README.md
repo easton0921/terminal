@@ -61,10 +61,51 @@ The frontend routes are `/register`, `/login`, `/forgot-password`, `/dashboard`,
 and `/profile`. The root URL redirects to `/register`; `/dashboard` and
 `/profile` require an active sign-in session.
 
+## Cookie-based authentication
+
+After login, the API sets short-lived access and rotating refresh tokens in
+`HttpOnly`, `SameSite=Strict` cookies. The browser sends the cookies
+automatically; frontend JavaScript does not read or attach bearer tokens. Access
+tokens expire after 10 minutes, and refresh tokens expire after 7 days. The
+Axios client refreshes a session after an access-token `401`, and logout revokes
+the current refresh token.
+
+Apply the refresh-token table migration once before starting the updated backend:
+
+```powershell
+psql "$env:DATABASE_URL" -f .\backend\app\migrations\20261209-create-refresh-tokens.sql
+```
+
+In production, use HTTPS and configure `CORS_ORIGINS` for the frontend origin.
+Even with `HttpOnly`, a browser owner can inspect their own cookies in developer
+tools; this prevents frontend JavaScript from reading tokens, not the user from
+seeing their own browser state.
+
 Auth requests use the shared Axios client in `src/api/httpClient.js`. Its
-request interceptor attaches the in-memory access token to authenticated
-requests, and its response interceptor extracts API error messages consistently.
-The token is cleared when the user signs out.
+response interceptor decrypts API replies and extracts API error messages
+consistently.
+
+## API response format
+
+Backend JSON endpoints use `sendApiResponse` from
+`backend/app/utils/api-response.js` so success and error replies share the
+`{ statusCode, message, data }` shape. Validation details are returned inside
+`data`. When API encryption is enabled, the API encryption middleware encrypts
+this response envelope before it is sent. Non-JSON verification redirects are
+not API JSON responses.
+
+## Optional encrypted API demo
+
+To enable the AES-CBC API transport demo, set `API_ENCRYPTION_KEY` and
+`VITE_API_ENCRYPTION_KEY` in the root `.env` to the same base64-encoded,
+random 32-byte key. The frontend Axios client encrypts JSON request bodies and
+decrypts authenticated JSON responses. Generate a value with
+`node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"`.
+
+`VITE_` variables are shipped to browsers and can be read by users. This shared
+key is for demonstration only; it is not secret, authentication, or a substitute
+for HTTPS, JWT, or authorization checks. Do not rely on it to protect production
+API data.
 
 To run either process by itself, use `npm start` for the API, or
 `npm run dev --workspace frontend` for the frontend.
