@@ -120,6 +120,7 @@ function ProfilePage({ onSignOut }) {
         </Link>
         <nav className="profile-navigation" aria-label="Account navigation">
           <Link className="profile-nav-link" to="/dashboard">Overview</Link>
+          <Link className="profile-nav-link" to="/chat">Chat</Link>
           <span className="profile-nav-current" aria-current="page">Profile</span>
           <button className="dashboard-signout" onClick={onSignOut} type="button">
             Sign out <span aria-hidden="true">↗</span>

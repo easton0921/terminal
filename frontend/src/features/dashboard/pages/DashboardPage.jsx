@@ -1,6 +1,6 @@
 import { Link } from "react-router-dom"
 
-function DashboardPage({ onSignOut }) {
+function DashboardPage({ onSignOut, unreadCount, userName }) {
   return (
     <main className="session-page dashboard-page">
       <header className="topbar">
@@ -10,6 +10,10 @@ function DashboardPage({ onSignOut }) {
         </Link>
         <div className="dashboard-header-actions">
           <span className="dashboard-header-label">YOUR WORKSPACE</span>
+          <Link className="dashboard-profile-nav" to="/chat">
+            Chat
+            {unreadCount > 0 && <span className="chat-nav-badge">{unreadCount}</span>}
+          </Link>
           <Link className="dashboard-profile-nav" to="/profile">Profile</Link>
           <button className="dashboard-signout" onClick={onSignOut} type="button">
             Sign out <span aria-hidden="true">↗</span>
@@ -21,7 +25,9 @@ function DashboardPage({ onSignOut }) {
         <section className="dashboard-hero" aria-labelledby="dashboard-title">
           <div className="dashboard-hero-copy">
             <p className="dashboard-kicker"><span /> OVERVIEW</p>
-            <h1 id="dashboard-title">Welcome to Terminal.</h1>
+            <h1 id="dashboard-title">
+              {userName ? `Welcome, ${userName}.` : "Welcome to Terminal."}
+            </h1>
             <p>Your workspace is ready. Visit your profile to manage your details and security.</p>
             <Link className="dashboard-profile-nav dashboard-profile-cta" to="/profile">
               Go to profile <span aria-hidden="true">↗</span>

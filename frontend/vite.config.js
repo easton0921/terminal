@@ -17,7 +17,11 @@ export default defineConfig(({ mode }) => {
       port: Number(env.FRONTEND_PORT) || 5173,
       strictPort: true,
       proxy: {
-        "/api": `http://localhost:${apiPort}`,
+        "/api": {
+          target: `http://localhost:${apiPort}`,
+          changeOrigin: true,
+          ws: true,
+        },
       },
     },
   }

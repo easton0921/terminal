@@ -85,6 +85,26 @@ Auth requests use the shared Axios client in `src/api/httpClient.js`. Its
 response interceptor decrypts API replies and extracts API error messages
 consistently.
 
+## Live chat and notifications
+
+Signed-in, email-verified users can chat with other verified users. Chat history
+and unread counts are stored in the database; Socket.IO provides online status
+and live updates. With `DATABASE_SYNC_ALTER=true`, the backend creates or updates
+the chat tables when it starts.
+
+In-app notifications work without extra keys. Browser push needs VAPID keys in
+the root `.env` (never commit these values):
+
+```powershell
+node -e "console.log(require('web-push').generateVAPIDKeys())"
+```
+
+Set the generated `publicKey` as `VAPID_PUBLIC_KEY`, `privateKey` as
+`VAPID_PRIVATE_KEY`, and set `VAPID_SUBJECT` to a contact email or site URL.
+The browser asks for notification permission when the user enables push from
+the Chat page. If the VAPID values are missing, live chat and in-app
+notifications still work, while browser push remains unavailable.
+
 ## API response format
 
 Backend JSON endpoints use `sendApiResponse` from
