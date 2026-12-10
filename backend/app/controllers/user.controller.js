@@ -1,9 +1,11 @@
 const userService = require("../services/user.service")
+const sendApiResponse = require("../utils/api-response")
 const messages = require("../utils/messages")
+const { clearAuthCookies } = require("../utils/auth-cookies")
 
 async function getProfile(req, res, next) {
   try {
-    res.json({ data: await userService.getProfile(req.user.id) })
+    sendApiResponse(res, { data: await userService.getProfile(req.user.id) })
   } catch (error) {
     next(error)
   }
@@ -15,7 +17,7 @@ async function updateProfile(req, res, next) {
       userId: req.user.id,
       ...req.body,
     })
-    res.json({ message: messages.user.profileUpdated, data: user })
+    sendApiResponse(res, { message: messages.user.profileUpdated, data: user })
   } catch (error) {
     next(error)
   }
@@ -24,7 +26,8 @@ async function updateProfile(req, res, next) {
 async function deleteAccount(req, res, next) {
   try {
     await userService.deleteAccount(req.user.id)
-    res.json({ message: messages.user.accountDeleted })
+    clearAuthCookies(res)
+    sendApiResponse(res, { message: messages.user.accountDeleted })
   } catch (error) {
     next(error)
   }

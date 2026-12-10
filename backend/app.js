@@ -7,8 +7,10 @@ const morgan = require("morgan")
 const apiRoutes = require("./app/routes")
 const sequelize = require("./app/config/database")
 const authService = require("./app/services/auth.service")
+const sendApiResponse = require("./app/utils/api-response")
 const messages = require("./app/utils/messages")
 const seedAdmin = require("./app/seed/admin.seed")
+const apiEncryption = require("./app/middleware/api-encryption")
 
 // Schema synchronization stays out of normal server startup.
 const app = express()
@@ -21,7 +23,7 @@ const corsOrigin = configuredCorsOrigins.length
   ? configuredCorsOrigins
   : ["development", "test"].includes(process.env.NODE_ENV)
 
-app.use(cors({ origin: corsOrigin }))
+app.use(cors({ origin: corsOrigin, credentials: true }))
 app.use(
   morgan("combined", {
     skip: (req) => req.originalUrl.startsWith("/api/auth/verify-email/"),
@@ -31,10 +33,14 @@ app.use(express.json())
 app.use(express.urlencoded({ extended: true }))
 app.use(express.static(path.join(__dirname, "app", "public")))
 
+app.use("/api", apiEncryption)
 app.use("/api", apiRoutes)
 
 app.use((req, res) => {
-  res.status(404).json({ error: messages.common.routeNotFound })
+  sendApiResponse(res, {
+    statusCode: 404,
+    message: messages.common.routeNotFound,
+  })
 })
 
 app.use((error, req, res, next) => {
@@ -47,8 +53,9 @@ app.use((error, req, res, next) => {
     console.error(error)
   }
 
-  res.status(status).json({
-    error: status >= 500 ? messages.common.internalServerError : error.message,
+  sendApiResponse(res, {
+    statusCode: status,
+    message: status >= 500 ? messages.common.internalServerError : error.message,
   })
 })
 

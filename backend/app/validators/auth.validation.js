@@ -46,6 +46,8 @@ const changePasswordSchema = Joi.object({
   newPassword: password,
 }).unknown(false)
 
+const emptyBodySchema = Joi.object().max(0).unknown(false)
+
 module.exports = {
   registerSchema,
   loginSchema,
@@ -54,4 +56,5 @@ module.exports = {
   verifyEmailSchema,
   resetPasswordSchema,
   changePasswordSchema,
+  emptyBodySchema,
 }

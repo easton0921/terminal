@@ -1,6 +1,13 @@
 const authService = require("../services/auth.service")
 const AppError = require("../utils/app-error")
+const sendApiResponse = require("../utils/api-response")
 const messages = require("../utils/messages")
+const {
+  REFRESH_COOKIE_NAME,
+  clearAuthCookies,
+  getCookie,
+  setAuthCookies,
+} = require("../utils/auth-cookies")
 
 const verificationLinkNotFoundPage = `<!doctype html>
 <html lang="en">
@@ -18,7 +25,8 @@ const verificationLinkNotFoundPage = `<!doctype html>
 async function register(req, res, next) {
   try {
     const result = await authService.register(req.body)
-    res.status(201).json({
+    sendApiResponse(res, {
+      statusCode: 201,
       message: messages.auth.registrationComplete,
       data: result.user,
     })
@@ -51,11 +59,32 @@ async function verifyEmail(req, res, next) {
 async function login(req, res, next) {
   try {
     const result = await authService.login(req.body)
-    res.json({
+    setAuthCookies(res, result)
+    sendApiResponse(res, {
       message: messages.auth.loginSuccessful,
       data: result.user,
-      accessToken: result.accessToken,
     })
+  } catch (error) {
+    next(error)
+  }
+}
+
+async function refresh(req, res, next) {
+  try {
+    const result = await authService.refreshSession(getCookie(req, REFRESH_COOKIE_NAME))
+    setAuthCookies(res, result)
+    sendApiResponse(res, { message: "Session refreshed" })
+  } catch (error) {
+    if (error.status === 401) clearAuthCookies(res)
+    next(error)
+  }
+}
+
+async function logout(req, res, next) {
+  try {
+    await authService.revokeRefreshToken(getCookie(req, REFRESH_COOKIE_NAME))
+    clearAuthCookies(res)
+    sendApiResponse(res, { message: "Signed out" })
   } catch (error) {
     next(error)
   }
@@ -68,7 +97,8 @@ async function changePassword(req, res, next) {
       currentPassword: req.body.currentPassword,
       newPassword: req.body.newPassword,
     })
-    res.json({ message: messages.auth.passwordChanged })
+    clearAuthCookies(res)
+    sendApiResponse(res, { message: messages.auth.passwordChanged })
   } catch (error) {
     next(error)
   }
@@ -77,7 +107,7 @@ async function changePassword(req, res, next) {
 async function sendOtp(req, res, next) {
   try {
     await authService.sendPasswordResetOtp(req.body.email)
-    res.json({ message: messages.auth.otpSent })
+    sendApiResponse(res, { message: messages.auth.otpSent })
   } catch (error) {
     next(error)
   }
@@ -86,7 +116,7 @@ async function sendOtp(req, res, next) {
 async function verifyOtp(req, res, next) {
   try {
     await authService.verifyPasswordResetOtp(req.body)
-    res.json({ message: messages.auth.otpVerified })
+    sendApiResponse(res, { message: messages.auth.otpVerified })
   } catch (error) {
     next(error)
   }
@@ -95,7 +125,8 @@ async function verifyOtp(req, res, next) {
 async function resetPassword(req, res, next) {
   try {
     await authService.resetPassword(req.body)
-    res.json({ message: messages.auth.passwordReset })
+    clearAuthCookies(res)
+    sendApiResponse(res, { message: messages.auth.passwordReset })
   } catch (error) {
     next(error)
   }
@@ -105,6 +136,8 @@ module.exports = {
   register,
   verifyEmail,
   login,
+  refresh,
+  logout,
   changePassword,
   sendOtp,
   verifyOtp,

@@ -2,13 +2,16 @@ const bcrypt = require("bcrypt")
 const jwt = require("jsonwebtoken")
 const crypto = require("crypto")
 const { Op, UniqueConstraintError } = require("sequelize")
+const sequelize = require("../config/database")
 const User = require("../models/user.model")
 const PasswordResetOtp = require("../models/otp.model")
+const RefreshToken = require("../models/refresh-token.model")
 const { sendVerificationEmail } = require("../emails/verification.js")
 const passwordResetEmail = require("../emails/password-reset")
 const AppError = require("../utils/app-error")
 const messages = require("../utils/messages")
 const ROLES = require("../utils/roles")
+const { ACCESS_TOKEN_TTL_SECONDS, REFRESH_TOKEN_TTL_SECONDS } = require("../utils/auth-cookies")
 
 const BCRYPT_ROUNDS = 12
 const OTP_TTL_MS = 10 * 60 * 1000
@@ -26,8 +29,28 @@ function createAccessToken(user) {
   return jwt.sign(
     { sub: String(user.id), email: user.email, role: user.role || ROLES.USER },
     getJwtSecret(),
-    { expiresIn: process.env.JWT_EXPIRES_IN || "1h" },
+    { expiresIn: ACCESS_TOKEN_TTL_SECONDS },
   )
+}
+
+function hashRefreshToken(token) {
+  return crypto.createHash("sha256").update(token).digest("hex")
+}
+
+async function createRefreshToken(
+  userId,
+  transaction,
+  familyId = crypto.randomUUID(),
+  expiresAt = new Date(Date.now() + REFRESH_TOKEN_TTL_SECONDS * 1000),
+) {
+  const token = crypto.randomBytes(64).toString("base64url")
+  await RefreshToken.create({
+    token_hash: hashRefreshToken(token),
+    family_id: familyId,
+    user_id: userId,
+    expires_at: expiresAt,
+  }, { transaction })
+  return { token, expiresAt }
 }
 
 async function register({ name, email, password }) {
@@ -66,6 +89,11 @@ async function login({ email, password }) {
     throw new AppError(messages.auth.emailNotVerified, 403)
   }
 
+  await RefreshToken.destroy({
+    where: { expires_at: { [Op.lte]: new Date() } },
+  })
+
+  const refreshToken = await createRefreshToken(user.id)
   return {
     user: {
       id: user.id,
@@ -76,7 +104,79 @@ async function login({ email, password }) {
       role: user.role,
     },
     accessToken: createAccessToken(user),
+    refreshToken: refreshToken.token,
+    refreshExpiresAt: refreshToken.expiresAt,
   }
+}
+
+async function refreshSession(token) {
+  if (!token) throw new AppError(messages.authentication.invalidToken, 401)
+
+  const tokenHash = hashRefreshToken(token)
+  const result = await sequelize.transaction(async (transaction) => {
+    const storedToken = await RefreshToken.findByPk(tokenHash, {
+      transaction,
+      lock: transaction.LOCK.UPDATE,
+    })
+    if (!storedToken) return null
+
+    const now = new Date()
+    if (
+      storedToken.revoked_at ||
+      new Date(storedToken.expires_at).getTime() <= now.getTime()
+    ) {
+      await RefreshToken.update(
+        { revoked_at: now },
+        { where: { family_id: storedToken.family_id, revoked_at: null }, transaction },
+      )
+      return null
+    }
+
+    const user = await User.findByPk(storedToken.user_id, { raw: true, transaction })
+    if (!user) {
+      await RefreshToken.update(
+        { revoked_at: now },
+        { where: { family_id: storedToken.family_id, revoked_at: null }, transaction },
+      )
+      return null
+    }
+
+    await storedToken.update({ revoked_at: now }, { transaction })
+    const refreshToken = await createRefreshToken(
+      user.id,
+      transaction,
+      storedToken.family_id,
+      storedToken.expires_at,
+    )
+    return {
+      user: toPublicUser(user),
+      accessToken: createAccessToken(user),
+      refreshToken: refreshToken.token,
+      refreshExpiresAt: refreshToken.expiresAt,
+    }
+  })
+  if (!result) throw new AppError(messages.authentication.invalidToken, 401)
+  return result
+}
+
+async function revokeRefreshToken(token) {
+  if (!token) return
+  const tokenHash = hashRefreshToken(token)
+  await sequelize.transaction(async (transaction) => {
+    const storedToken = await RefreshToken.findByPk(tokenHash, {
+      transaction,
+      lock: transaction.LOCK.UPDATE,
+    })
+    if (!storedToken) return
+    await RefreshToken.update(
+      { revoked_at: new Date() },
+      { where: { family_id: storedToken.family_id, revoked_at: null }, transaction },
+    )
+  })
+}
+
+async function revokeUserRefreshTokens(userId, transaction) {
+  await RefreshToken.destroy({ where: { user_id: userId }, transaction })
 }
 
 async function verifyEmail(token) {
@@ -113,7 +213,10 @@ async function changePassword({ userId, currentPassword, newPassword }) {
   }
 
   const passwordHash = await bcrypt.hash(newPassword, BCRYPT_ROUNDS)
-  await user.update({ password_hash: passwordHash })
+  await sequelize.transaction(async (transaction) => {
+    await user.update({ password_hash: passwordHash }, { transaction })
+    await revokeUserRefreshTokens(userId, transaction)
+  })
   return toPublicUser(user)
 }
 
@@ -162,8 +265,11 @@ async function resetPassword({ email, otp, newPassword }) {
   if (!record?.verified) throw new AppError(messages.auth.otpVerificationRequired, 400)
 
   const passwordHash = await bcrypt.hash(newPassword, BCRYPT_ROUNDS)
-  await user.update({ password_hash: passwordHash })
-  await PasswordResetOtp.destroy({ where: { email } })
+  await sequelize.transaction(async (transaction) => {
+    await user.update({ password_hash: passwordHash }, { transaction })
+    await revokeUserRefreshTokens(user.id, transaction)
+    await PasswordResetOtp.destroy({ where: { email }, transaction })
+  })
   return toPublicUser(user)
 }
 
@@ -175,6 +281,8 @@ function toPublicUser(user) {
 module.exports = {
   register,
   login,
+  refreshSession,
+  revokeRefreshToken,
   verifyEmail,
   changePassword,
   sendPasswordResetOtp,

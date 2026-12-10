@@ -1,8 +1,10 @@
 const test = require("node:test")
 const assert = require("node:assert/strict")
+process.env.API_ENCRYPTION_KEY = ""
 const app = require("../../app")
 const User = require("../models/user.model")
 const authService = require("../services/auth.service")
+const userService = require("../services/user.service")
 const AppError = require("../utils/app-error")
 const messages = require("../utils/messages")
 const ROLES = require("../utils/roles")
@@ -76,8 +78,10 @@ test("the registration route rejects invalid input before database access", asyn
     const body = await response.json()
 
     assert.equal(response.status, 400)
-    assert.equal(body.error, "Validation failed")
-    assert.ok(Array.isArray(body.details))
+    assert.deepEqual(Object.keys(body), ["statusCode", "message", "data"])
+    assert.equal(body.statusCode, 400)
+    assert.equal(body.message, "Validation failed")
+    assert.ok(Array.isArray(body.data.details))
   } finally {
     await new Promise((resolve, reject) => {
       server.close((error) => (error ? reject(error) : resolve()))
@@ -99,7 +103,8 @@ test("the email verification route rejects malformed tokens before database acce
     const body = await response.json()
 
     assert.equal(response.status, 400)
-    assert.equal(body.error, "Validation failed")
+    assert.equal(body.statusCode, 400)
+    assert.equal(body.message, "Validation failed")
   } finally {
     await new Promise((resolve, reject) => {
       server.close((error) => (error ? reject(error) : resolve()))
@@ -218,4 +223,134 @@ test("email verification links require a 64-character hexadecimal token", () => 
     undefined,
   )
   assert.ok(verifyEmailSchema.validate({ token: "not-a-token" }).error)
+})
+
+test("login sets HttpOnly auth cookies without returning tokens in JSON", async () => {
+  const originalLogin = authService.login
+  authService.login = async () => ({
+    user: { id: 12, name: "Ada Lovelace", email: "ada@example.com" },
+    accessToken: "private-access-token",
+    refreshToken: "private-refresh-token",
+  })
+  const server = app.listen(0)
+
+  try {
+    await new Promise((resolve, reject) => {
+      server.once("listening", resolve)
+      server.once("error", reject)
+    })
+    const response = await fetch(`http://127.0.0.1:${server.address().port}/api/auth/login`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ email: "ada@example.com", password: "correct-horse" }),
+    })
+    const body = await response.json()
+    const cookies = response.headers.get("set-cookie")
+
+    assert.equal(response.status, 200)
+    assert.deepEqual(Object.keys(body), ["statusCode", "message", "data"])
+    assert.equal(body.statusCode, response.status)
+    assert.equal(body.message, "Login successful")
+    assert.equal(body.data.id, 12)
+    assert.equal(body.accessToken, undefined)
+    assert.equal(body.refreshToken, undefined)
+    assert.match(cookies, /access_token=.*HttpOnly; SameSite=Strict/)
+    assert.match(cookies, /refresh_token=.*HttpOnly; SameSite=Strict/)
+  } finally {
+    authService.login = originalLogin
+    await new Promise((resolve, reject) => {
+      server.close((error) => (error ? reject(error) : resolve()))
+    })
+  }
+})
+
+test("refresh rotates cookies from the HttpOnly refresh-token cookie", async () => {
+  const originalRefresh = authService.refreshSession
+  let receivedRefreshToken
+  authService.refreshSession = async (token) => {
+    receivedRefreshToken = token
+    return {
+      user: { id: 12, name: "Ada Lovelace", email: "ada@example.com" },
+      accessToken: "rotated-access-token",
+      refreshToken: "rotated-refresh-token",
+    }
+  }
+  const server = app.listen(0)
+
+  try {
+    await new Promise((resolve, reject) => {
+      server.once("listening", resolve)
+      server.once("error", reject)
+    })
+    const response = await fetch(`http://127.0.0.1:${server.address().port}/api/auth/refresh`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        cookie: "refresh_token=old-refresh-token",
+      },
+      body: "{}",
+    })
+    const body = await response.json()
+    const cookies = response.headers.get("set-cookie")
+
+    assert.equal(response.status, 200)
+    assert.equal(receivedRefreshToken, "old-refresh-token")
+    assert.equal(body.accessToken, undefined)
+    assert.equal(body.refreshToken, undefined)
+    assert.match(cookies, /access_token=rotated-access-token/)
+    assert.match(cookies, /refresh_token=rotated-refresh-token/)
+  } finally {
+    authService.refreshSession = originalRefresh
+    await new Promise((resolve, reject) => {
+      server.close((error) => (error ? reject(error) : resolve()))
+    })
+  }
+})
+
+test("protected profile requests authenticate from the access cookie, not a bearer header", async () => {
+  const originalSecret = process.env.JWT_SECRET
+  const originalGetProfile = userService.getProfile
+  process.env.JWT_SECRET = "test-jwt-secret-that-is-at-least-32-bytes"
+  userService.getProfile = async (userId) => ({
+    id: userId,
+    name: "Ada Lovelace",
+    email: "ada@example.com",
+  })
+  const token = authService.createAccessToken({
+    id: 12,
+    email: "ada@example.com",
+    role: ROLES.USER,
+  })
+  const server = app.listen(0)
+
+  try {
+    await new Promise((resolve, reject) => {
+      server.once("listening", resolve)
+      server.once("error", reject)
+    })
+    const baseUrl = `http://127.0.0.1:${server.address().port}/api/users/profile`
+    const cookieResponse = await fetch(baseUrl, {
+      headers: { cookie: `access_token=${token}` },
+    })
+    const cookieBody = await cookieResponse.json()
+    const bearerResponse = await fetch(baseUrl, {
+      headers: { authorization: `Bearer ${token}` },
+    })
+
+    assert.equal(cookieResponse.status, 200)
+    assert.equal(cookieBody.statusCode, cookieResponse.status)
+    assert.equal(cookieBody.message, "")
+    assert.equal(cookieBody.data.id, "12")
+    assert.equal(bearerResponse.status, 401)
+  } finally {
+    if (originalSecret === undefined) {
+      delete process.env.JWT_SECRET
+    } else {
+      process.env.JWT_SECRET = originalSecret
+    }
+    userService.getProfile = originalGetProfile
+    await new Promise((resolve, reject) => {
+      server.close((error) => (error ? reject(error) : resolve()))
+    })
+  }
 })
